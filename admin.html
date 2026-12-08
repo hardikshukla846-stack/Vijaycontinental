@@ -137,6 +137,11 @@ button:disabled{opacity:.4;cursor:not-allowed;transform:none}
 /* ---- wider page on computers (same arrangement as phone, just stretched) ---- */
 .shell,.main{display:block}.w.login{max-width:680px}
 @media (min-width:900px){.w,.top>div{max-width:1400px}.w{padding:0 28px 150px}.top{padding:12px 28px}.w.login{max-width:680px}}
+.tst{position:fixed;left:50%;top:12px;transform:translateX(-50%);width:min(94vw,520px);z-index:9000;display:grid;gap:10px;pointer-events:none}
+.tst-c{pointer-events:auto;background:var(--g);color:#fff;border:2px solid var(--au);border-radius:20px;padding:14px 16px;box-shadow:0 18px 40px -12px rgba(0,0,0,.55);animation:tstIn .45s cubic-bezier(.2,.9,.3,1.2) both,tstP 1.6s ease-in-out .5s infinite}
+.tst-c .tag{background:rgba(255,255,255,.18);color:#fff}
+@keyframes tstIn{from{opacity:0;transform:translateY(-30px) scale(.95)}to{opacity:1;transform:none}}
+@keyframes tstP{50%{box-shadow:0 0 0 6px rgba(255,255,255,.18),0 18px 40px -12px rgba(0,0,0,.55)}}
 </style></head><body><div id="app"></div><script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -208,7 +213,7 @@ function render(f){if(!f&&ready&&tab=='bill'&&document.activeElement&&/^(INPUT|S
  if(tab=='wheel'){const W=S.wheel||[];b=`<div class="card"><h3>Wheel prizes</h3><p class="mu">Customers who complete ${S.loy.n} loyalty items open a gift and spin. Every slice has an equal chance; add a prize twice to make it more likely, or add “Try Again” for a no-win slice. Minimum 2 prizes.</p>${W.map((w,i)=>`<div class="row" style="margin:8px 0"><span>${esc(w)}</span><button class="g s" onclick="delW(${i})">✕</button></div>`).join('')||'<span class="mu">No prizes yet.</span>'}${W.length<2?`<button class="g" onclick="seedW()" style="margin:8px 0">Load sample prizes</button>`:''}<input id="wp" placeholder="e.g. Free Filter Kaapi" maxlength="20"><button onclick="addW()">Add prize</button></div><div class="card"><h3>Winners</h3>${wins.map(w=>`<div class="row" style="margin:8px 0"><span><b>${esc(w.prize)}</b><br><span class="mu">${esc(w.name)} · ${esc(w.phone)}</span></span>${w.status=='claimed'?'<span class="tag">Claimed</span>':`<button class="s" onclick="claim('${w.id}')">Mark claimed</button>`}</div>`).join('')||'<span class="mu">No spins yet.</span>'}</div>`}
  if(tab=='pay')b=`<div class="card"><h3>Online payments (UPI)</h3><p class="mu">Enter your UPI ID. In Orders, choosing <b>Online (UPI)</b> shows a QR with that order's exact amount already filled in.</p><label class="mu">UPI ID</label><input id="upi" value="${esc(S.upi||'')}" placeholder="yourname@bank" maxlength="60" autocapitalize="off" autocomplete="off"><label class="mu">Payee name (shown in the customer's UPI app)</label><input id="upn" value="${esc(S.upiName||S.cafe)}" maxlength="40"><button onclick="saveUPI()">Save UPI details</button></div>${S.upi?`<div class="card"><h3>Test QR (₹1)</h3><p class="mu">Scan with any UPI app. It should show ${esc(S.upiName||S.cafe)} and ₹1. Do not complete the payment.</p><div class="qrbox" data-id="__test"></div></div>`:''}`;
  if(tab=='qr')b=`<div class="card"><label class="mu">Restaurant name</label><input value="${esc(S.cafe)}" onchange="setCafe(this.value)"><label class="mu">Number of tables</label><input id="tn" type="number" value="6" min="1" max="50"><button onclick="qrs()">Generate QR codes</button><div id="qrs"></div></div>`;
- root.innerHTML=hdr(`<button class="s au" onclick="adminLogout()">Sign out</button>`)+`<div class="w"><div class="shell"><aside class="side"><h2 style="margin:16px 0 0">Dashboard</h2><div class="tabs">${tabs.map(t=>`<button class="${tab==t[0]?'on':''}" onclick="setTab('${t[0]}')">${t[1]}</button>`).join('')}</div></aside><main class="main t-${tab}">${b}</main></div></div>`;drawPayQR()}
+ root.innerHTML=hdr(`<button class="s au" onclick="adminLogout()">Sign out</button>`)+`<div class="w">${alertBar()}<div class="shell"><aside class="side"><h2 style="margin:16px 0 0">Dashboard</h2><div class="tabs">${tabs.map(t=>`<button class="${tab==t[0]?'on':''}" onclick="setTab('${t[0]}')">${t[1]}</button>`).join('')}</div></aside><main class="main t-${tab}">${b}</main></div></div>`;drawPayQR()}
 
 /* ----- add items to an open order (reflected on the customer's order and the bill) ----- */
 function addBlock(o){
@@ -298,8 +303,39 @@ async function printBill(x){const o=typeof x=='object'?x:orders.find(v=>v.id==x)
  let el=$('#pb');if(!el){el=document.createElement('div');el.id='pb';document.body.appendChild(el)}el.innerHTML=receiptHTML(b);
  const done=()=>{el.innerHTML='';removeEventListener('afterprint',done)};addEventListener('afterprint',done);setTimeout(()=>window.print(),200)}
 Object.assign(window,{mbSet:(k,v)=>{MB[k]=v},mbTap,mbCat,mbQ,mbDel,mbClear,mbPM,mbTotals,saveBill,printBill,printLast,testPrint});
+/* ----- new order alert: repeating ring + browser notification + flashing tab title ----- */
+let SND=true;try{SND=localStorage.getItem('vc_snd')!=='0'}catch(e){}
+let AC=null,newO=new Set(),seenO=null,ringT=null,flashT=null;const baseTitle=document.title;
+function unlockAudio(){try{if(ready&&window.Notification&&Notification.permission=='default'&&!window._np){window._np=1;Notification.requestPermission().then(()=>render(),()=>{})}}catch(e){}try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state=='suspended')AC.resume().then(()=>render(),()=>{})}catch(e){}}
+addEventListener('pointerdown',unlockAudio,{passive:true});addEventListener('keydown',unlockAudio);
+function ding(){if(!SND||!AC||AC.state!='running')return;const t=AC.currentTime;[[880,0],[1319,.2],[880,.4],[1319,.6]].forEach(([f,d])=>[1,2.01].forEach((m,k)=>{const o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f*m;g.gain.setValueAtTime(.0001,t+d);g.gain.exponentialRampToValueAtTime(k?.12:.45,t+d+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d+.7);o.connect(g);g.connect(AC.destination);o.start(t+d);o.stop(t+d+.75)}))}
+function notify(title,body,tag){try{if(window.Notification&&Notification.permission=='granted'){const n=new Notification(title,{body,tag,renotify:true,requireInteraction:true});n.onclick=()=>{window.focus();n.close()}}}catch(e){}try{navigator.vibrate&&navigator.vibrate([300,120,300,120,300])}catch(e){}}
+function syncRing(){paintToasts();const n=newO.size;
+ if(n&&!ringT){ding();ringT=setInterval(ding,5000)}else if(!n&&ringT){clearInterval(ringT);ringT=null}
+ if(n&&!flashT){let on=0;flashT=setInterval(()=>{on=!on;document.title=on?'🔔 ('+newO.size+') New order!':baseTitle},900)}else if(!n&&flashT){clearInterval(flashT);flashT=null;document.title=baseTitle}}
+/* Rings only for orders that arrive while the dashboard is open; stops when staff move the order out of "Placed" (or press Silence). */
+function ordersIn(){if(seenO===null)seenO=new Set(orders.map(o=>o.id));
+ else orders.forEach(o=>{if(!seenO.has(o.id)){seenO.add(o.id);if(o.st==0&&!o.manual){newO.add(o.id);notify('🔔 New order #'+o.no,(o.table&&o.table!='?'?'Table '+o.table+' · ':'')+'₹'+o.total+' · '+o.items.map(i=>i.q+'× '+i.n).join(', ').slice(0,100),'o'+o.id)}}});
+ [...newO].forEach(id=>{const o=orders.find(x=>x.id==id);if(!o||o.st!=0)newO.delete(id)});syncRing()}
+function alertBar(){const on=SND&&AC&&AC.state=='running',blocked=!window.Notification||Notification.permission=='denied';
+ return `<div class="card row" style="padding:10px 14px;margin:12px 0 0"><span class="mu">${newO.size?'🔔 '+newO.size+' new order'+(newO.size>1?'s':'')+' waiting':on?'🔔 Order alerts are on':SND?'🔕 Tap “Turn on” to hear new-order alerts':'🔕 Alerts are muted'}${blocked?' · browser pop-up notifications are blocked or unavailable here (use the https site, not a saved file)':''}</span><span>${newO.size?'<button class="s au" onclick="silenceAll()">🔇 Silence</button> ':''}<button class="s ${on?'g':'au'}" onclick="${on?'muteAlerts()':'enableAlerts()'}">${on?'Mute':'Turn on'}</button> <button class="s g" onclick="testAlert()">🔔 Test</button></span></div>`}
+function enableAlerts(){SND=true;try{localStorage.setItem('vc_snd','1')}catch(e){}unlockAudio();try{window.Notification&&Notification.permission=='default'&&Notification.requestPermission().then(()=>render())}catch(e){}setTimeout(()=>{ding();render()},200);render()}
+function muteAlerts(){SND=false;try{localStorage.setItem('vc_snd','0')}catch(e){}render()}
+function silenceAll(){newO.clear();syncRing();render()}
+Object.assign(window,{enableAlerts,muteAlerts,silenceAll});
+/* ----- on-screen new order pop-up (stays until the order is opened, accepted or dismissed) ----- */
+let tst=null;
+function toastHTML(){const card=(o,test)=>`<div class="tst-c"><div class="row"><b>🔔 ${test?'Test alert':'New order #'+esc(o.no)}</b><span class="tag">${test?'Sound is working':(o.table&&o.table!='?'?'Table '+esc(o.table):'No table')}</span></div>${test?'<div style="margin-top:6px">Notifications and the ring sound are set up.</div>':`<div style="opacity:.85;margin-top:2px">${esc(o.name||'Guest')} · ₹${o.total}</div><div style="margin:6px 0 10px">${o.items.map(i=>i.q+'× '+esc(i.n)).join(', ')}</div><div style="display:flex;gap:8px"><button class="s au" onclick="openOrder('${o.id}')">View order</button><button class="s" style="background:transparent;border:1.5px solid #fff;color:#fff" onclick="ackOrder('${o.id}')">Got it</button></div>`}</div>`;
+ return (tst?card(tst,1):'')+[...newO].map(id=>orders.find(o=>o.id==id)).filter(Boolean).map(o=>card(o,0)).join('')}
+let lastToast='';
+function paintToasts(){let el=document.getElementById('tst');if(!el){el=document.createElement('div');el.id='tst';el.className='tst';document.body.appendChild(el)}
+ const h=ready?toastHTML():'';if(h!==lastToast){lastToast=h;el.innerHTML=h}}
+function ackOrder(id){newO.delete(id);syncRing();render()}
+function openOrder(id){newO.delete(id);syncRing();ofil='pending';tab='orders';animNext=true;render();scrollTo({top:0,behavior:'smooth'})}
+function testAlert(){SND=true;try{localStorage.setItem('vc_snd','1')}catch(e){}unlockAudio();setTimeout(()=>{ding();notify('🔔 Test order alert','Sound and notifications are working','test')},150);tst={};paintToasts();setTimeout(()=>{tst=null;paintToasts()},4500);render()}
+Object.assign(window,{ackOrder,openOrder,testAlert});
 function start(){
- onSnapshot(query(collection(db,'orders'),orderBy('t','desc')),s=>{orders=s.docs.map(d=>cleanO({id:d.id,...d.data()}));render()});
+ onSnapshot(query(collection(db,'orders'),orderBy('t','desc')),s=>{orders=s.docs.map(d=>cleanO({id:d.id,...d.data()}));ordersIn();render()});
  onSnapshot(collection(db,'menu'),s=>{menu=s.docs.map(d=>({id:d.id,...d.data()}));render()});
  onSnapshot(query(collection(db,'wins'),orderBy('t','desc')),s=>{wins=s.docs.map(d=>({id:d.id,...d.data()}));render()});
  onSnapshot(collection(db,'customers'),s=>{members=s.docs.map(d=>({id:d.id,...d.data()}));render()});
